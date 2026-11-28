@@ -5,7 +5,7 @@ const CLS = {
   connected: "connected-words",
   sentence: "highlighted-sentence",
 } as const;
-const AUTOPLAY_DELAY_MS = 500;
+const AUTOPLAY_DELAY_MS = 800;
 
 interface TokenData {
   tok: string[][];
