@@ -6,7 +6,7 @@ import { HoverController } from "./hovercontroll";
 import { Layout } from "./layout";
 import { WordLayer } from "./wordlayer";
 import { escapeXml, POS_COLOR_MAP } from "./utils";
-import { LinkageAudio } from "./audio";
+import { LinkageAudio, type LinkageMode } from "./audio";
 
 interface Span {
   start: number;
@@ -56,6 +56,8 @@ export class WordVecRenderer {
 
   // original token id -> projected node id
   private tokenToNode: number[] = [];
+  // projected node id -> exclusive global end token index
+  private nodeEndById: number[] = [];
 
   //  project nodes grouped by sentence
   private nodesBySentence: ProjectedNode[][] = [];
@@ -126,6 +128,11 @@ export class WordVecRenderer {
     });
 
     this.words.onClick((token) => this.onClickToken(token));
+
+    // don't leave held notes orphaned when the tab is hidden
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) this.releaseAudio();
+    });
   }
 
   /* -------------------------- public API -------------------------- */
@@ -165,6 +172,16 @@ export class WordVecRenderer {
     return this.lockedToken;
   }
 
+  get srlEnabled(): boolean {
+    return this.useSrl;
+  }
+
+  /** [start, end) global token range of the segment containing `token`. */
+  segmentRange(token: number): [number, number] {
+    const id = this.tokenToNode[token] ?? token;
+    return [id, this.nodeEndById[id] ?? id + 1];
+  }
+
   get tokenRoles(): readonly (string | null)[] {
     // word
     if (!this.useSrl) return this.roleByToken;
@@ -194,6 +211,7 @@ export class WordVecRenderer {
     this.useSrl = enabled;
 
     this.lockedToken = null;
+    this.releaseAudio();
     this.hover.clear();
     this.subway.setHoveredWord(null);
 
@@ -212,10 +230,8 @@ export class WordVecRenderer {
     const node = token === null ? null : this.tokenToNode[token];
     this.setFocusNode(node);
 
-    if (node === null || node === undefined) {
-      this.lastAudioNode = null;
-      return;
-    }
+    // no release when the node is null: the note keeps ringing until another word is hovered
+    if (node === null || node === undefined) return;
     this.playLinkages(node);
   }
 
@@ -267,6 +283,26 @@ export class WordVecRenderer {
     this.buildEdges(index, nodes);
   }
 
+  /* ----------------------------- audio ----------------------------- */
+
+  unlockAudio(): void {
+    this.audio.unlock();
+  }
+
+  setAudioMode(mode: LinkageMode): void {
+    this.audio.setMode(mode);
+  }
+
+  setAudioEnabled(enabled: boolean): void {
+    this.audio.setEnabled(enabled);
+  }
+
+  /** Start fading out any sustained note. */
+  releaseAudio(): void {
+    this.audio.releaseAll();
+    this.lastAudioNode = null;
+  }
+
   /* --------------------------- private --------------------------- */
 
   private playLinkages(node: number): void {
@@ -280,20 +316,9 @@ export class WordVecRenderer {
       const other = head === node ? child : head;
       distances.push(Math.abs(other - node)); // node ids are global start-token indices
     }
-    this.audio.play(distances);
+    this.audio.play(distances); // releases the previous note, then starts this one
   }
 
-  unlockAudio(): void {
-    this.audio.unlock();
-  }
-
-  setAudioMode(mode: 0 | 1): void {
-    this.audio.setMode(mode);
-  }
-
-  setAudioEnabled(enabled: boolean): void {
-    this.audio.setEnabled(enabled);
-  }
   private centerOnNode(node: number | null): void {
     if (node === null) return;
 
@@ -409,6 +434,7 @@ export class WordVecRenderer {
   private buildProjection(ner: unknown[][], srl: unknown[][], includeSrl: boolean): void {
     this.tokenToNode = [];
     this.nodesBySentence = [];
+    this.nodeEndById = [];
 
     for (let sentence = 0; sentence < this.graph.sentenceCount; sentence++) {
       const [globalStart, globalEnd] = this.graph.sentenceRange(sentence);
@@ -448,6 +474,8 @@ export class WordVecRenderer {
           text,
           labels,
         });
+
+        this.nodeEndById[id] = globalStart + end;
 
         for (let i = start; i < end; i++) {
           this.tokenToNode[globalStart + i] = id;

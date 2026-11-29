@@ -1,8 +1,9 @@
 import { loadJson } from "./utils";
 import { WordVecRenderer } from "./wordvecrenderer";
 import { FullTextPanel } from "./fulltext";
+import type { LinkageMode } from "./audio";
 
-const dataURL = "./Not_Even_This_tokens.json";
+const dataURL = "./so-to-speak-en_tokens.json";
 // "so-to-speak-en_tokens.json";
 // "Not_Even_This_tokens.json";
 
@@ -31,8 +32,8 @@ const soundSwitch = query<HTMLInputElement>(controls, "#sound-toggle-input");
 const soundSvg = query<HTMLSpanElement>(controls, "#sound-icon");
 const mutedSvg = query<HTMLSpanElement>(controls, "#muted-icon");
 
-const mode0Radio = query<HTMLInputElement>(controls, "#sound-mode-1-btn");
-const mode1Radio = query<HTMLInputElement>(controls, "#sound-mode-2-btn");
+const soundOptions = controls.querySelector(".sound-modes") as HTMLDivElement;
+const modeRadios = soundOptions.querySelectorAll("input");
 
 const leftPanel = new FullTextPanel(
   fulltextContainer,
@@ -115,9 +116,10 @@ soundSwitch.addEventListener("change", () => {
   mutedSvg.classList.toggle("hidden", soundSwitch.checked);
 });
 
-[mode0Radio, mode1Radio].forEach((radio) => {
+modeRadios.forEach((radio) => {
   radio.addEventListener("change", () => {
-    renderer.setAudioMode(Number(radio.value) as 0 | 1);
+    console.log(radio.value);
+    renderer.setAudioMode(Number(radio.value) as LinkageMode);
   });
 });
 // =====================
