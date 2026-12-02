@@ -238,7 +238,6 @@ export class SubwayLayer {
     for (const link of row.links) {
       const line = document.createElement("div");
       line.className = `subway-line subway-line--${link.direction}`;
-      // above: arrow on the left pointing left; below: arrow on the right pointing right
       line.classList.add(link.direction === "from" ? "subway-line--arrow-left" : "subway-line--arrow-right");
       line.style.width = `${lineWidth}px`;
       lines.appendChild(line);

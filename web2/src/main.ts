@@ -3,7 +3,7 @@ import { WordVecRenderer } from "./wordvecrenderer";
 import { FullTextPanel } from "./fulltext";
 import type { LinkageMode } from "./audio";
 
-const dataURL = "./emily_dickinson_topwords_tokens.json";
+const dataURL = "./collection_tokens.json";
 let poemIndex = 0;
 
 // ================ DOM ====================

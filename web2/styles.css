@@ -518,7 +518,7 @@ h1 {
 }
 
 .subway-line--from {
-  background: var(--subway-line);
+  background: var(--subway-line-2);
 }
 
 .subway-labels--from {
@@ -527,7 +527,7 @@ h1 {
 }
 
 .subway-line--to {
-  background: var(--subway-line-2);
+  background: var(--subway-line);
 }
 
 .subway-labels--to {
@@ -927,27 +927,25 @@ svg.hidden {
 .subway-line {
   position: relative;
 }
-
-.subway-line--arrow-left::before,
-.subway-line--arrow-right::after {
+.subway-line--arrow-left::after,
+.subway-line--arrow-right::before {
   content: "";
   position: absolute;
   top: 50%;
   width: 0;
   height: 0;
-  transform: translateY(-50%);
+  transform: translateY(-50%) rotate(180deg);
   border-top: 5px solid transparent;
   border-bottom: 5px solid transparent;
 }
-
-.subway-line--arrow-left::before {
-  left: 0;
-  border-right: 8px solid var(--subway-line, currentColor);
+.subway-line--arrow-left::after {
+  right: 0;
+  border-right: 8px solid var(--subway-line-2, currentColor);
 }
 
-.subway-line--arrow-right::after {
-  right: 0;
-  border-left: 8px solid var(--subway-line-2, currentColor);
+.subway-line--arrow-right::before {
+  left: 0;
+  border-left: 8px solid var(--subway-line, currentColor);
 }
 
 .hover-disabled {
