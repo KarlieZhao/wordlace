@@ -114,7 +114,7 @@ export class WordVecRenderer {
     this.subway = new SubwayLayer(subwayContainer, this.words, this.edges);
 
     this.words.onHover((token) => {
-      if (this.lockedToken !== null || !token || isAutoPlaying()) return;
+      if (this.lockedToken !== null || token === null || isAutoPlaying()) return;
 
       this.centerOnFocus = false;
       try {
@@ -222,17 +222,6 @@ export class WordVecRenderer {
         resolve();
       });
     });
-  }
-
-  hoverToken(token: number | null): void {
-    if (!this.loaded || this.lockedToken !== null) return;
-
-    const node = token === null ? null : this.tokenToNode[token];
-    this.setFocusNode(node);
-
-    // no release when the node is null: the note keeps ringing until another word is hovered
-    if (node === null || node === undefined) return;
-    this.playLinkages(node);
   }
 
   setFocusNode(node: number | null): void {

@@ -953,3 +953,48 @@ svg.hidden {
 .hover-disabled {
   pointer-events: none !important;
 }
+
+
+
+/* input.html */
+
+#poem-input-form {
+  position: absolute;
+  bottom: 3rem;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+
+  button {
+    margin: 1rem;
+    width:90%;
+    display: flex;
+    border: 1px solid var(--icons);
+    justify-content: center;
+    padding: 6px 12px;
+    border-radius: 3px;
+    font-size: 14px;
+    line-height: 1.2;
+    background: var(--background);
+    color: var(--text-dim);
+
+  }
+}
+
+#text-input {
+  /* margin: 1rem; */
+  resize: none;
+  padding: 1rem;
+  width: auto;
+  direction: ltr;
+  border: none;
+  /* 1px solid var(--icons); */
+  background-color: var(--background-left);
+  font-family: "Inika", serif;
+
+}
+
+#text-input:focus {
+  border: 1px solid var(--icons);
+  outline: none;
+}

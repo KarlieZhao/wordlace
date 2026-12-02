@@ -1,75 +1,116 @@
 #!/usr/bin/env python3
 
+import argparse
 import json
 import os
 import shutil
-import string
-
-import hanlp
+import sys
+import time
+from pathlib import Path
+import requests
 
 HERE = os.path.dirname(os.path.realpath(__file__))
-FILENAME = "collection"
+DEFAULT_FILENAME = "all_poems"
+POET = "Whitman_Walt"
+POET_NAME = "Walt Whitman"
 
-HanLP = hanlp.load(
-    hanlp.pretrained.mtl.EN_TOK_LEM_POS_NER_SRL_UDEP_SDP_CON_MODERNBERT_LARGE
-    # CLOSE_TOK_POS_NER_SRL_DEP_SDP_CON_ELECTRA_SMALL_ZH
-    # EN_TOK_LEM_POS_NER_SRL_UDEP_SDP_CON_MODERNBERT_BASE, EN_TOK_LEM_POS_NER_SRL_UDEP_SDP_CON_MODERNBERT_LARGE <= english
-    # UD_ONTONOTES_TOK_POS_LEM_FEA_NER_SRL_DEP_SDP_CON_XLMR_BASE <= multilingual
+
+SERVER = os.getenv("HANLP_SERVER", "http://localhost:1234")
+
+parser = argparse.ArgumentParser()
+parser.add_argument("filename", nargs="?", default=DEFAULT_FILENAME)
+parser.add_argument(
+    "--skip-tasks",
+    default="",
+    help="comma-separated tasks to skip, e.g. srl,sdp,con",
 )
+args = parser.parse_args()
+
+filename = args.filename
+INPUT = Path(f"./poetree/{POET}/{filename}.json")
+
+start_time = time.perf_counter()
 
 
-def clean_list(strings):
-    seen = set()
-    result = []
-    for s in strings:
-        cleaned = s.translate(str.maketrans("", "", string.punctuation))
-        if cleaned not in seen:
-            seen.add(cleaned)
-            result.append(cleaned)
-    return result
+def check_server():
+    try:
+        r = requests.get(f"{SERVER}/health", timeout=5)
+        r.raise_for_status()
+        info = r.json()
+        print(
+            f"Server OK ({info.get('model')} model, "
+            f"{info.get('cached_paragraphs')} paragraphs cached)."
+        )
+    except requests.RequestException as e:
+        sys.exit(
+            f"Can't reach HanLP server at {SERVER}: {e}\n"
+            f"Start it with: python app.py"
+        )
 
 
 def run():
-    with open(f"./input/poetry/poetry_cleaned/{FILENAME}.json", "r") as file:
-        input = json.load(file)
-        print()
-        print("Processing dependency...")
-        outgoing = []
-        for item in input:
-            title = item.get("title", "Unknown")
-            author = item.get("author", "Unknown")
-            content = item.get("paragraphs")
-            if content:
-                output = HanLP(content)
-                out = {"title": title, "author": author, "content": output}
-                outgoing.append(out)
+    check_server()
 
-        # tokens = [item for sublist in output["tok"] for item in sublist]
+    with open(INPUT, "r", encoding="utf-8") as file:
+        data = json.load(file)
 
-        # filtered_tokens = clean_list(tokens)
+    poems = []
 
-        # print()
-        # print("Creating word vectors...")
-        # vecs = run_word2vec(filtered_tokens, ["light", "dark"],["positive", "negative"])
+    for collection in data:
+        poems.append(
+            {
+                "author": POET_NAME,
+                "title": collection["title"],
+                "type": collection.get("type", "word"),
+                "paragraphs": collection.get("paragraphs", []),
+            }
+        )
 
-        destination = os.path.join(os.path.dirname(HERE), "web2", "public")
+    print(f"\nLoaded {len(poems)} collections.")
+    print("Processing dependency...")
 
-        tok_path = os.path.join("output", f"{FILENAME}_tokens.json")
-        # vec_path = os.path.join("output", f"{filename}_vecs.json")
+    process_start = time.perf_counter()
 
-        with open(tok_path, "w", encoding="utf-8") as f:
-            json.dump(outgoing, f, ensure_ascii=False, indent=2)
-            print(f"Created dependency output to {tok_path}.")
+    params = {"skip_tasks": args.skip_tasks} if args.skip_tasks else None
 
-        # with open(vec_path, "w", encoding="utf-8") as f:
-        #     json.dump(vecs, f, ensure_ascii=False, indent=2)
-        #     print(f"Created vector output to {vec_path}.")
+    try:
+        resp = requests.post(f"{SERVER}/parse", json=poems, params=params, timeout=None)
+        resp.raise_for_status()
 
-        shutil.copy(tok_path, destination)
-        # shutil.copy(vec_path, destination)
-        print(f"data copied to {destination}.")
+    except requests.RequestException as e:
+        detail = getattr(e.response, "text", "") if hasattr(e, "response") else ""
+        sys.exit(f"Request failed: {e}\n{detail}")
+
+    outgoing = resp.json()
+
+    process_time = time.perf_counter() - process_start
+
+    print(f"Dependency processing completed in {process_time:.2f} seconds.")
+
+    # Save output as a JSON array.
+    os.makedirs("output", exist_ok=True)
+
+    tok_path = Path("output") / f"{POET}_{filename}_tokens.json"
+
+    with open(tok_path, "w", encoding="utf-8") as f:
+        json.dump(outgoing, f, ensure_ascii=False, indent=2)
+
+    print(f"Created dependency output: {tok_path}")
+
+    # Copy to web public directory.
+    destination = Path(HERE).parent / "web2" / "public"
+    destination.mkdir(parents=True, exist_ok=True)
+
+    shutil.copy2(tok_path, destination / tok_path.name)
+
+    print(f"Data copied to {destination}.")
 
 
 if __name__ == "__main__":
     run()
-    print("done.")
+
+    total_time = time.perf_counter() - start_time
+
+    print()
+    print("Done.")
+    print(f"Total runtime: {total_time:.2f}s ({total_time / 60:.2f} min)")

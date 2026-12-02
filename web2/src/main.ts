@@ -3,10 +3,8 @@ import { WordVecRenderer } from "./wordvecrenderer";
 import { FullTextPanel } from "./fulltext";
 import type { LinkageMode } from "./audio";
 
-const dataURL = "./collection_tokens.json";
+const dataURL = "./emily_dickinson_topwords_tokens.json";
 let poemIndex = 0;
-// "so-to-speak-en_tokens.json";
-// "Not_Even_This_tokens.json";
 
 // ================ DOM ====================
 

@@ -6,21 +6,29 @@ const CLS = {
   sentence: "highlighted-sentence",
 } as const;
 
-// Delay per autoplay step = base + perToken * (tokens in the segment).
-// 1 token = 1200ms (same as the old fixed delay).
 const AUTOPLAY_BASE_MS = 800;
 const AUTOPLAY_PER_TOKEN_MS = 400;
 const autoplayDelay = (tokenCount: number) => AUTOPLAY_BASE_MS + AUTOPLAY_PER_TOKEN_MS * tokenCount;
 
 interface TokenData {
   tok: string[][];
+  [key: string]: any;
 }
 
 interface TokenEntry {
-  token: number; // global token index
+  token: number;
   sentence: number;
+  line: number;
+  localToken: number;
+  localSentence: number;
   span: HTMLElement;
   sentenceDiv: HTMLElement;
+}
+
+interface LineInfo {
+  content: TokenData;
+  tokenBase: number; // global index of this line's first token
+  tokenCount: number;
 }
 
 type RoleMap = { readonly [index: number]: string | null | undefined };
@@ -144,6 +152,9 @@ class Autoplayer {
 export class FullTextPanel {
   private renderer: WordVecRenderer | null = null;
   private entries: TokenEntry[] = [];
+  private lines: LineInfo[] = [];
+  private activeLine = -1; // the line the renderer is currently initialised with
+  private sentenceCount = 0;
   private readonly highlighter = new Highlighter();
   private readonly autoplayer: Autoplayer;
   private container: HTMLElement;
@@ -168,32 +179,93 @@ export class FullTextPanel {
     this.parent = document.querySelector(".fulltext-scroll-container") as HTMLDivElement;
     this.containerBbox = this.parent.getBoundingClientRect();
   }
+
   // ----- setup -----
 
   attach(renderer: WordVecRenderer): void {
     this.renderer = renderer;
   }
 
+  // ----- content -----
+  private addLine(content: TokenData): void {
+    const line = this.lines.length;
+    const tokenBase = this.entries.length;
+    const sentenceBase = this.sentenceCount;
+
+    let offset = tokenBase;
+    const html = content.tok
+      .map((words, i) => {
+        const spans = words
+          .map((word, j) => `<span data-token="${offset + j}">${escapeHtml(word)}</span>`)
+          .join(" ");
+        offset += words.length;
+        return `<div class="full-sentence" data-sentence="${sentenceBase + i}">${spans}</div>`;
+      })
+      .join("");
+
+    this.container.insertAdjacentHTML("beforeend", html);
+
+    const divs = Array.from(this.container.querySelectorAll<HTMLElement>("div.full-sentence")).slice(sentenceBase);
+    for (const sentenceDiv of divs) {
+      const sentence = Number(sentenceDiv.dataset.sentence);
+      sentenceDiv.querySelectorAll<HTMLElement>("span[data-token]").forEach((span) => {
+        const token = Number(span.dataset.token);
+        this.entries[token] = {
+          token,
+          sentence,
+          line,
+          localToken: token - tokenBase,
+          localSentence: sentence - sentenceBase,
+          span,
+          sentenceDiv,
+        };
+      });
+    }
+
+    this.sentenceCount += content.tok.length;
+    this.lines.push({ content, tokenBase, tokenCount: offset - tokenBase });
+  }
+
+  private activate(line: number): void {
+    const renderer = this.renderer;
+    const info = this.lines[line];
+    if (!renderer || !info || line === this.activeLine) return;
+
+    this.activeLine = line; // set first: callbacks fired during init must map with the new base
+    this.highlighter.clearAll();
+    renderer.init(info.content);
+    this.applyRolesToLine(info, renderer.tokenRoles);
+  }
+
+  /** Replace everything */
   populate(data: TokenData): void {
     this.autoplayer.stop();
     this.autoplayer.seek(0);
     this.highlighter.clearAll();
 
-    let offset = 0;
-    this.container.innerHTML = data.tok
-      .map((words, sentenceIdx) => {
-        const spans = words.map((word, j) => `<span data-token="${offset + j}">${escapeHtml(word)}</span>`).join(" ");
-        offset += words.length;
-        return `<div class="full-sentence" data-sentence="${sentenceIdx}">${spans}</div>`;
-      })
-      .join("");
-
+    this.container.innerHTML = "";
     this.entries = [];
-    this.container.querySelectorAll<HTMLElement>("span[data-token]").forEach((span) => {
-      const sentenceDiv = span.closest<HTMLElement>("div[data-sentence]")!;
-      const token = Number(span.dataset.token);
-      this.entries[token] = { token, sentence: Number(sentenceDiv.dataset.sentence), span, sentenceDiv };
-    });
+    this.lines = [];
+    this.activeLine = -1;
+    this.sentenceCount = 0;
+
+    this.addLine(data);
+    this.activate(0);
+  }
+
+  /** add a new line below the existing ones */
+  append(data: TokenData): void {
+    if (!this.hasContent()) {
+      this.populate(data);
+      return;
+    }
+    this.addLine(data);
+    this.activate(this.lines.length - 1);
+    this.parent.scrollTo({ top: this.parent.scrollHeight, behavior: "smooth" });
+  }
+
+  hasContent(): boolean {
+    return this.entries.length > 0;
   }
 
   // ----- autoplay -----
@@ -218,12 +290,29 @@ export class FullTextPanel {
     this.container.classList.toggle("wv-roles", enabled);
   }
 
-  applyRoles(roles: RoleMap): void {
-    this.entries.forEach((entry, i) => {
+  private applyRolesToLine(info: LineInfo, roles: RoleMap): void {
+    for (let i = 0; i < info.tokenCount; i++) {
+      const entry = this.entries[info.tokenBase + i];
+      if (!entry) continue;
       const role = roles[i];
       if (role) entry.span.dataset.role = role;
       else delete entry.span.dataset.role;
+    }
+  }
+
+  private clearRolesOfLine(info: LineInfo): void {
+    for (let i = 0; i < info.tokenCount; i++) {
+      delete this.entries[info.tokenBase + i]?.span.dataset.role;
+    }
+  }
+
+  applyRoles(roles: RoleMap): void {
+    const active = this.lines[this.activeLine];
+    if (!active) return;
+    this.lines.forEach((info, i) => {
+      if (i !== this.activeLine) this.clearRolesOfLine(info);
     });
+    this.applyRolesToLine(active, roles);
   }
 
   highlightFocus = (focus: FocusInfo | null): void => {
@@ -231,12 +320,13 @@ export class FullTextPanel {
       this.highlighter.clearAll();
       return;
     }
+    const base = this.lines[this.activeLine]?.tokenBase ?? 0;
 
     const firstKey = focus.key.values().next().value as number | undefined;
     const sentenceDiv =
-      firstKey === undefined ? null : ((this.entries[firstKey]?.sentenceDiv as HTMLDivElement) ?? null);
-    const keys = this.spansOf(focus.key);
-    this.highlighter.setFocus(keys, this.spansOf(focus.connected), sentenceDiv);
+      firstKey === undefined ? null : ((this.entries[base + firstKey]?.sentenceDiv as HTMLDivElement) ?? null);
+    const keys = this.spansOf(focus.key, base);
+    this.highlighter.setFocus(keys, this.spansOf(focus.connected, base), sentenceDiv);
 
     if (!this.isCenterCollapsed() && keys.length > 0) {
       const elBbox = keys[0].getBoundingClientRect();
@@ -246,10 +336,10 @@ export class FullTextPanel {
     }
   };
 
-  private spansOf(indices: ReadonlySet<number>): HTMLElement[] {
+  private spansOf(indices: ReadonlySet<number>, base: number): HTMLElement[] {
     const spans: HTMLElement[] = [];
     indices.forEach((i) => {
-      const entry = this.entries[i];
+      const entry = this.entries[base + i];
       if (entry) spans.push(entry.span);
     });
     return spans;
@@ -259,9 +349,10 @@ export class FullTextPanel {
     const renderer = this.renderer;
     if (!renderer) return;
 
-    if (entry.sentence !== renderer.currentSentence) {
+    this.activate(entry.line);
+    if (entry.localSentence !== renderer.currentSentence) {
       renderer.setFocusNode(null);
-      renderer.render(entry.sentence);
+      renderer.render(entry.localSentence);
     }
     this.highlighter.hoverSentence(entry.sentenceDiv as HTMLDivElement);
   }
@@ -270,17 +361,17 @@ export class FullTextPanel {
     const renderer = this.renderer;
     if (!renderer) return;
 
-    if (entry.sentence !== renderer.currentSentence) {
-      renderer.render(entry.sentence);
+    this.activate(entry.line);
+    if (entry.localSentence !== renderer.currentSentence) {
+      renderer.render(entry.localSentence);
     }
-    renderer.hoverToken(entry.token);
   }
 
-  /** Exclusive end token of the segment containing `entry` (SRL on), or just the next token (SRL off). */
   private segmentEnd(entry: TokenEntry): number {
     const renderer = this.renderer;
     if (!renderer || !renderer.srlEnabled) return entry.token + 1;
-    return renderer.segmentRange(entry.token)[1];
+    this.activate(entry.line); // segmentRange reads the active line's data
+    return this.lines[entry.line].tokenBase + renderer.segmentRange(entry.localToken)[1];
   }
 
   private playEntry(index: number): number | null {
@@ -306,7 +397,7 @@ export class FullTextPanel {
     if (!this.renderer || this.renderer.lockedTokenIndex !== null) return;
 
     const entry = this.entryFromEvent(event);
-    if (!entry) return;
+    if (entry === null) return;
 
     this.pauseAt(entry);
 
@@ -324,9 +415,10 @@ export class FullTextPanel {
 
     this.pauseAt(entry);
 
-    if (entry.sentence !== renderer.currentSentence) {
-      renderer.render(entry.sentence);
+    this.activate(entry.line);
+    if (entry.localSentence !== renderer.currentSentence) {
+      renderer.render(entry.localSentence);
     }
-    renderer.onClickToken(entry.token);
+    renderer.onClickToken(entry.localToken);
   };
 }

@@ -12,6 +12,8 @@ preprocess/*.txt
 
 input/
 /preprocess/input
+/preprocess/poetree/PoeTree_en
+/preprocess/poetree/*.json
 
 sketches/
 
