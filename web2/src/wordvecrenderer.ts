@@ -137,7 +137,7 @@ export class WordVecRenderer {
 
   /* -------------------------- public API -------------------------- */
 
-  async init(raw: any): Promise<void> {
+  init(raw: any): void {
     this.graph.load(raw.tok, raw);
 
     const tokens = this.graph.tokens;

@@ -3,7 +3,8 @@ import { WordVecRenderer } from "./wordvecrenderer";
 import { FullTextPanel } from "./fulltext";
 import type { LinkageMode } from "./audio";
 
-const dataURL = "./so-to-speak-en_tokens.json";
+const dataURL = "./collection_tokens.json";
+let poemIndex = 0;
 // "so-to-speak-en_tokens.json";
 // "Not_Even_This_tokens.json";
 
@@ -68,66 +69,92 @@ function expandCenter(): void {
     centerContainer.classList.remove("disabled");
   }, 400);
 }
-const expandSvg = collapseButton.querySelector("#expand-svg");
-const collapseSvg = collapseButton.querySelector("#collapse-svg");
-collapseButton.addEventListener("click", (e) => {
-  e.stopPropagation();
-  if (centerIsCollapsed) {
-    expandCenter();
-  } else {
-    collapseCenter();
-  }
-  expandSvg?.classList.toggle("hidden", centerIsCollapsed);
-  collapseSvg?.classList.toggle("hidden", !centerIsCollapsed);
-});
-centerContainer.addEventListener("click", expandCenter);
 
-// ================ CONTROLS ====================
-
-[srlRadio, wordRadio].forEach((radio) =>
-  radio.addEventListener("change", () => {
-    leftPanel.resetHighlight();
-    void renderer.setUseSrl(srlRadio.checked).then(() => {
-      leftPanel.applyRoles(renderer.tokenRoles);
-    });
-  }),
-);
-
-autoPlay.addEventListener("change", (e) => {
-  e.stopPropagation();
-  if (autoPlay.checked) {
-    if (!audioUnlocked) renderer.unlockAudio();
-    leftPanel.startAutoplay();
-  } else {
-    leftPanel.pauseAutoplay();
-  }
-});
-
-colorCodeByRole.addEventListener("change", () => {
-  const coloring = colorCodeByRole.checked;
-  colorLabel.textContent = coloring ? "semantic role" : "none";
-  renderer.setColorByRole(coloring);
-  leftPanel.setRoleColoring(coloring);
-});
-
-soundSwitch.addEventListener("change", () => {
-  renderer.setAudioEnabled(soundSwitch.checked);
-  soundSvg.classList.toggle("hidden", !soundSwitch.checked);
-  mutedSvg.classList.toggle("hidden", soundSwitch.checked);
-});
-
-modeRadios.forEach((radio) => {
-  radio.addEventListener("change", () => {
-    console.log(radio.value);
-    renderer.setAudioMode(Number(radio.value) as LinkageMode);
+function addListeners() {
+  document.addEventListener("keydown", (event) => {
+    if (event.code === "Space") {
+      event.preventDefault();
+      poemIndex++;
+      showPoem();
+    }
   });
-});
-// =====================
+  const expandSvg = collapseButton.querySelector("#expand-svg");
+  const collapseSvg = collapseButton.querySelector("#collapse-svg");
+  collapseButton.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (centerIsCollapsed) {
+      expandCenter();
+    } else {
+      collapseCenter();
+    }
+    expandSvg?.classList.toggle("hidden", centerIsCollapsed);
+    collapseSvg?.classList.toggle("hidden", !centerIsCollapsed);
+  });
+  centerContainer.addEventListener("click", expandCenter);
 
+  // ================ CONTROLS ====================
+
+  [srlRadio, wordRadio].forEach((radio) =>
+    radio.addEventListener("change", () => {
+      leftPanel.resetHighlight();
+      void renderer.setUseSrl(srlRadio.checked).then(() => {
+        leftPanel.applyRoles(renderer.tokenRoles);
+      });
+    }),
+  );
+
+  autoPlay.addEventListener("change", (e) => {
+    e.stopPropagation();
+    if (autoPlay.checked) {
+      if (!audioUnlocked) renderer.unlockAudio();
+      leftPanel.startAutoplay();
+    } else {
+      leftPanel.pauseAutoplay();
+    }
+  });
+
+  colorCodeByRole.addEventListener("change", () => {
+    const coloring = colorCodeByRole.checked;
+    colorLabel.textContent = coloring ? "semantic role" : "none";
+    renderer.setColorByRole(coloring);
+    leftPanel.setRoleColoring(coloring);
+  });
+
+  soundSwitch.addEventListener("change", () => {
+    renderer.setAudioEnabled(soundSwitch.checked);
+    soundSvg.classList.toggle("hidden", !soundSwitch.checked);
+    mutedSvg.classList.toggle("hidden", soundSwitch.checked);
+  });
+
+  modeRadios.forEach((radio) => {
+    radio.addEventListener("change", () => {
+      renderer.setAudioMode(Number(radio.value) as LinkageMode);
+    });
+  });
+}
+
+// =====================
+let fullData: any = [];
 async function init(): Promise<void> {
-  const raw = await loadJson(dataURL);
+  const data = await loadJson(dataURL);
+  if (!data) return;
+  fullData = data;
+  addListeners();
+  showPoem();
+}
+
+function showPoem() {
+  const thePoem = fullData[poemIndex % fullData.length];
+  const titleH1 = document.querySelector("#poem-title") as HTMLElement;
+  const authorH2 = document.querySelector("#poem-author") as HTMLElement;
+
+  titleH1.textContent = thePoem.title;
+  authorH2.textContent = thePoem.author;
+
+  const raw = thePoem.content;
+
   leftPanel.populate(raw);
-  await renderer.init(raw);
+  renderer.init(raw);
   leftPanel.applyRoles(renderer.tokenRoles);
 }
 

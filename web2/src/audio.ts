@@ -33,12 +33,6 @@ export interface LinkageAudioOptions {
   // --- shared by the "phrase" modes 2-4 ---
   phraseSeconds: number; // a whole phrase is time-scaled to fit within this
 
-  // --- mode 2: whale song ---
-  callOctave: number; // octave shift of the calls (-1 = deep, oceanic)
-  callGlide: number; // 0..1 how far each call glides toward the next one's pitch
-  callVibrato: number; // peak vibrato depth in cents
-  clickLevel: number; // 0..1 echolocation clicks at the start of each call (0 = off)
-
   // --- mode 3: chitter ---
   chitterOctave: number; // octave shift of the chirps (+2 = bird / insect register)
   pulseRate: number; // base chirps per second inside a trill
@@ -98,7 +92,6 @@ export class LinkageAudio {
   private master: GainNode | null = null;
   private dropBus: GainNode | null = null;
   private droneBus: GainNode | null = null;
-  private callBus: GainNode | null = null;
   private chitterBus: GainNode | null = null;
   private voiceBus: GainNode | null = null;
   private reverbIn: GainNode | null = null;
@@ -114,14 +107,14 @@ export class LinkageAudio {
   constructor(opts: Partial<LinkageAudioOptions> = {}) {
     this.opts = {
       baseHz: 220,
-      stagger: 0.1,
+      stagger: 0.07,
       scaleOctaves: 2,
       maxDistance: 12,
       noteDuration: 8,
       volume: 0.4,
       higherWhenFarther: true,
       tone: 8000,
-      reverbMix: 0.5,
+      reverbMix: 0.2,
 
       grainsPerNote: 8,
       maxGrains: 96,
@@ -132,18 +125,13 @@ export class LinkageAudio {
       modMode: "fm",
       modIndex: 1.2,
       attack: 0.2,
-      release: 3,
-      fadeOut: 1.2,
+      release: 8,
+      fadeOut: 3,
       sustain: 0.5,
       detuneCents: 9,
       filterQ: 2.5,
 
       phraseSeconds: 4,
-
-      callOctave: -1,
-      callGlide: 0.7,
-      callVibrato: 22,
-      clickLevel: 0.35,
 
       chitterOctave: 2,
       pulseRate: 16,
@@ -184,7 +172,6 @@ export class LinkageAudio {
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
   }
 
-  /** Start fading out every sustained voice (the "release" phase). Safe to call any time. */
   releaseAll(): void {
     const releases = this.held;
     this.held = [];
@@ -192,33 +179,20 @@ export class LinkageAudio {
   }
 
   play(distances: number[]) {
-    this.releaseAll(); // the previous note starts fading the moment a new one is triggered
+    this.releaseAll();
     switch (this.mode) {
       case 0:
-        return this.playMode0(distances);
-      case 1:
         return this.playMode1(distances);
+      case 1:
+        return this.playMode0(distances);
       case 2:
-        return this.playMode2(distances);
-      case 3:
         return this.playMode3(distances);
-      case 4:
+      case 3:
         return this.playMode4(distances);
     }
   }
 
   // ------------------------------------------------------------ audio graph
-  //
-  //  dropBus    ─┬─────────────────────────┐
-  //              ├─> reverbIn ─> convolver ─┤
-  //              └─> delayIn ─> ping-pong ──┤
-  //  droneBus   ─┬─────────────────────────┤
-  //              └─> reverbIn              │
-  //  callBus    ─ dry + big reverb + a little delay (underwater)
-  //  chitterBus ─ dry + short reverb + lots of ping-pong (a swarm in a cave)
-  //  voiceBus   ─ dry + medium reverb + a little delay
-  //                                         ▼
-  //                               master ─> lowpass ─> compressor ─> out
 
   private buildGraph(): void {
     const ctx = this.ctx!;
@@ -249,12 +223,11 @@ export class LinkageAudio {
     reverbIn.connect(convolver).connect(reverbOut).connect(master);
     this.reverbIn = reverbIn;
 
-    // ping-pong delay with darkening feedback, so repeats melt away
     const delayIn = ctx.createGain();
     const dl = ctx.createDelay(1);
     const dr = ctx.createDelay(1);
-    dl.delayTime.value = 0.01;
-    dr.delayTime.value = 0.07;
+    dl.delayTime.value = 0.0;
+    dr.delayTime.value = 0.0;
     const damp = ctx.createBiquadFilter();
     damp.type = "lowpass";
     damp.frequency.value = 2200;
@@ -275,12 +248,11 @@ export class LinkageAudio {
     delayOut.connect(reverbIn);
     this.delayIn = delayIn;
 
-    // per-mode buses: (dry, reverb send, delay send)
-    this.dropBus = this.makeBus(0.8, 0.55, 0.35);
+    // dry, reverb send, delay send
+    this.dropBus = this.makeBus(0.8, 0.35, 0.05);
     this.droneBus = this.makeBus(0.9, 0.5, 0.0);
-    this.callBus = this.makeBus(0.65, 0.8, 0.15);
-    this.chitterBus = this.makeBus(0.8, 0.3, 0.5);
-    this.voiceBus = this.makeBus(0.85, 0.5, 0.2);
+    this.chitterBus = this.makeBus(0.8, 0.3, 0.1);
+    this.voiceBus = this.makeBus(0.85, 0.5, 0.1);
   }
 
   private makeBus(dry: number, verb: number, delay: number): GainNode {
@@ -302,7 +274,6 @@ export class LinkageAudio {
     return bus;
   }
 
-  /** Stereo noise burst with an exponential decay that also gets darker over time. */
   private makeImpulse(seconds: number, decay: number): AudioBuffer {
     const ctx = this.ctx!;
     const rate = ctx.sampleRate;
@@ -315,7 +286,7 @@ export class LinkageAudio {
       let lp = 0;
       for (let i = 0; i < len; i++) {
         const x = i / len;
-        const a = 0.6 - 0.55 * Math.sqrt(x); // one-pole coefficient: bright early, dark late
+        const a = 0.6 - 0.55 * Math.sqrt(x);
         lp += (Math.random() * 2 - 1 - lp) * a;
         const env = Math.pow(1 - x, decay);
         const onset = i < fadeIn ? i / fadeIn : 1;
@@ -395,6 +366,7 @@ export class LinkageAudio {
   }
 
   // ------------------------------------------------------------ mode 1: drone
+  // ------------------------------------------------------------ mode 1: drone
 
   playMode1(distances: number[]): void {
     if (!this.enabled || !this.ctx || !this.master || distances.length === 0) return;
@@ -437,6 +409,7 @@ export class LinkageAudio {
     panPos: number,
   ): void {
     const ctx = this.ctx!;
+    const MAX_PLAY_SECONDS = 8; // hard cap on total voice lifetime, fade-out included (move to opts if you like)
     const { noteDuration, modMode, modIndex, attack, release, sustain, detuneCents, filterQ, fadeOut } = this.opts;
     // noteDuration is only how long the timbre takes to evolve; after that it holds
     const settleEnd = start + noteDuration;
@@ -481,18 +454,21 @@ export class LinkageAudio {
 
     const filter = track(ctx.createBiquadFilter());
     filter.type = "lowpass";
-    filter.Q.value = filterQ;
-    const open = clamp(freq * (2 + 5 * brightness), 250, 5000);
+    filter.Q.value = Math.min(filterQ, 1.5); // a held drone shouldn't ring/whistle
+
+    // lower ceiling while swelling, and a much darker resting point once settled
+    const open = clamp(freq * (2 + 4 * brightness), 250, 2800);
+    const settled = Math.min(clamp(freq * 1.5, 200, 1200), open * 0.8);
     filter.frequency.setValueAtTime(open * 0.25, start);
     filter.frequency.exponentialRampToValueAtTime(open, start + a * 1.2); // opens as it swells
-    filter.frequency.exponentialRampToValueAtTime(open * 0.45, settleEnd); // then slowly closes and holds
+    filter.frequency.exponentialRampToValueAtTime(settled, settleEnd); // then closes and holds dark
     body.connect(filter).connect(env);
 
-    // slow cutoff wobble
+    // slow cutoff wobble, scaled to the resting cutoff so it never sweeps into the harsh range
     const cutoffLfo = ctx.createOscillator();
     cutoffLfo.frequency.value = rand(0.05, 0.18);
     const cutoffDepth = track(ctx.createGain());
-    cutoffDepth.gain.value = open * 0.3;
+    cutoffDepth.gain.value = settled * 0.3;
     cutoffLfo.connect(cutoffDepth).connect(filter.frequency);
     oscs.push(cutoffLfo);
 
@@ -515,12 +491,12 @@ export class LinkageAudio {
       o.connect(g).connect(body);
       oscs.push(o);
     };
-    addOsc("sawtooth", freq, -detuneCents, 0.3);
-    addOsc("sawtooth", freq, detuneCents, 0.3);
-    addOsc("triangle", freq, 0, 0.5);
+    addOsc("sawtooth", freq, -detuneCents, 0.2);
+    addOsc("sawtooth", freq, detuneCents, 0.2);
+    addOsc("triangle", freq, 0, 0.6);
     addOsc("sine", freq / 2, 0, 0.35);
 
-    // ---- modulated shimmer layer (octave up), blooms in over the note
+    // ---- modulated shimmer layer (octave up), blooms in then recedes into the background
     if (modMode !== "none") {
       const carrierFreq = freq * 2;
       const modFreq = this.harmonicMod(carrierFreq, neighbor !== null ? neighbor * 2 : null);
@@ -538,11 +514,12 @@ export class LinkageAudio {
 
       const layer = track(ctx.createGain());
       layer.gain.setValueAtTime(FLOOR, start);
-      layer.gain.exponentialRampToValueAtTime(0.4, start + noteDuration * 0.6);
+      layer.gain.exponentialRampToValueAtTime(0.25, start + noteDuration * 0.6);
+      layer.gain.exponentialRampToValueAtTime(0.1, settleEnd + 2); // recede so no exposed high sine
 
       const layerLp = track(ctx.createBiquadFilter());
       layerLp.type = "lowpass";
-      layerLp.frequency.value = Math.min(freq * 6, 4000);
+      layerLp.frequency.value = Math.min(freq * 4, 2500);
       layer.connect(layerLp).connect(env);
 
       if (modMode === "fm") {
@@ -572,22 +549,43 @@ export class LinkageAudio {
     // start everything; no stop() until released
     for (const o of oscs) o.start(start);
 
-    this.held.push(() => {
+    let released = false;
+    let autoTimer: ReturnType<typeof setTimeout> | undefined;
+
+    const releaseNote = () => {
+      if (released) return; // safe to call from both releaseAll() and the auto-timer
+      released = true;
+      if (autoTimer !== undefined) clearTimeout(autoTimer);
+
       const t = ctx.currentTime;
+      const tau = fadeOut / 4;
+
       const g = relGain.gain;
       g.cancelScheduledValues(t);
       g.setValueAtTime(g.value, t);
-      g.setTargetAtTime(0, t, fadeOut / 6); // ~99.7% faded after `fadeOut` seconds
-      const stopAt = Math.max(t, start) + fadeOut + 0.1;
+      g.setTargetAtTime(0, t, tau);
+
+      const f = filter.frequency;
+      f.cancelScheduledValues(t);
+      f.setValueAtTime(f.value, t);
+      f.setTargetAtTime(Math.max(freq, 200), t, tau * 1.5);
+
+      // MAX 10 seconds
+      const stopAt = Math.max(t, start) + tau * 10 + 0.1;
       oscs.forEach((o) => o.stop(stopAt));
-    });
+    };
+    this.held.push(releaseNote);
+
+    // auto-release so the fade finishes around MAX_PLAY_SECONDS after the voice starts
+    const releaseIn = start - ctx.currentTime + Math.max(MAX_PLAY_SECONDS - fadeOut, 0);
+    autoTimer = setTimeout(releaseNote, Math.max(releaseIn, 0) * 1000);
 
     oscs[0].onended = () => {
+      if (autoTimer !== undefined) clearTimeout(autoTimer);
       oscs.forEach((o) => o.disconnect());
       nodes.forEach((n) => n.disconnect());
     };
   }
-
   // ======================================================================
   //  PHRASE MODES (2-4): the data is "read" as a sentence, nearest -> farthest.
   //
@@ -601,92 +599,6 @@ export class LinkageAudio {
   //  The only randomness is a few cents of detune, seeded from the data itself,
   //  so the same input always produces the same utterance.
   // ======================================================================
-
-  // --------------------------------------------------- mode 2: whale song
-  playMode2(distances: number[]): void {
-    if (!this.enabled || !this.ctx || !this.master || !this.dropBus || distances.length === 0) return;
-
-    const now = this.ctx.currentTime + 0.02;
-    const count = distances.length;
-    let cursor = now;
-    const level = 0.58 / Math.sqrt(count);
-
-    distances.forEach((distance, i) => {
-      const next = distances[i + 1] ?? distance;
-      const delta = next - distance;
-      const step = this.distanceToStep(distance);
-      const freq = this.distanceToHz(distance);
-      const brightness = this.norm(distance);
-      const pan = count > 1 ? -0.85 + (1.7 * i) / (count - 1) : 0;
-      const pulseCount = 1 + (Math.abs(step) % 3);
-      const packetDuration = clamp(0.075 + brightness * 0.045, 0.075, 0.12);
-
-      for (let pulse = 0; pulse < pulseCount; pulse++) {
-        const pulseStart = cursor + pulse * (packetDuration * 0.72);
-        this.signalPulse(
-          freq * (pulse === 0 ? 1 : 1 + pulse * 0.015),
-          delta >= 0 ? 1 : -1,
-          packetDuration,
-          level / Math.sqrt(pulseCount),
-          pan,
-          pulseStart,
-          brightness,
-        );
-      }
-
-      const dataGap = clamp(Math.abs(delta) * 0.018, 0, 0.22);
-      cursor += clamp(this.opts.stagger * 1.5 + dataGap, 0.09, 0.42);
-    });
-  }
-
-  private signalPulse(
-    freq: number,
-    direction: number,
-    duration: number,
-    peak: number,
-    panPosition: number,
-    start: number,
-    brightness: number,
-  ): void {
-    const ctx = this.ctx!;
-    const end = start + duration;
-    const carrier = ctx.createOscillator();
-    carrier.type = "sine";
-    carrier.frequency.setValueAtTime(freq * (direction > 0 ? 1.18 : 0.84), start);
-    carrier.frequency.exponentialRampToValueAtTime(freq, start + duration * 0.72);
-
-    const overtone = ctx.createOscillator();
-    overtone.type = "sine";
-    overtone.frequency.setValueAtTime(freq * 2.76, start);
-    overtone.frequency.exponentialRampToValueAtTime(freq * 2.5, end);
-
-    const overtoneGain = ctx.createGain();
-    overtoneGain.gain.value = 0.16 + brightness * 0.08;
-
-    const envelope = ctx.createGain();
-    envelope.gain.setValueAtTime(FLOOR, start);
-    envelope.gain.linearRampToValueAtTime(peak, start + 0.004);
-    envelope.gain.exponentialRampToValueAtTime(FLOOR, end);
-
-    const panner = ctx.createStereoPanner();
-    panner.pan.setValueAtTime(panPosition, start);
-
-    carrier.connect(envelope);
-    overtone.connect(overtoneGain).connect(envelope);
-    envelope.connect(panner).connect(this.dropBus!);
-
-    carrier.start(start);
-    overtone.start(start);
-    carrier.stop(end + 0.02);
-    overtone.stop(end + 0.02);
-    carrier.onended = () => {
-      carrier.disconnect();
-      overtone.disconnect();
-      overtoneGain.disconnect();
-      envelope.disconnect();
-      panner.disconnect();
-    };
-  }
 
   // ------------------------------------------------------- mode 3: chitter
 
