@@ -568,7 +568,7 @@ export class WordVecRenderer {
         edge,
         sentence,
         head,
-        child,
+        child
       });
     }
 

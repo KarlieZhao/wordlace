@@ -1,6 +1,6 @@
 import type { WordMetadata } from "./basedependency";
 import type { EdgeLayer } from "./edgelayer";
-import { POS_LABELS } from "./labels";
+import { HIDDEN_LABELS, POS_LABELS } from "./labels";
 import type { WordLayer } from "./wordlayer";
 
 interface SubwayLink {
@@ -180,7 +180,7 @@ export class SubwayLayer {
       const other = head === focus ? child : head;
       const direction: "from" | "to" = focus === child ? "from" : "to";
       const label = this.edges.relationLabel(edgeIndex);
-
+      if (HIDDEN_LABELS.includes(label)) continue;
       let group = grouped.get(other);
       if (!group) {
         group = {
@@ -238,7 +238,7 @@ export class SubwayLayer {
     for (const link of row.links) {
       const line = document.createElement("div");
       line.className = `subway-line subway-line--${link.direction}`;
-      line.classList.add(link.direction === "from" ? "subway-line--arrow-left" : "subway-line--arrow-right");
+      line.classList.add(link.direction === "from" ? "subway-line--arrow-right" : "subway-line--arrow-left");
       line.style.width = `${lineWidth}px`;
       lines.appendChild(line);
     }

@@ -101,7 +101,7 @@ async function analyze(text: string): Promise<PoemResult> {
       body: JSON.stringify(poems),
     });
   } catch {
-    throw new Error(`Can't reach the server at ${API_URL}. Is it running?`);
+    throw new Error(`Can't reach the server at ${API_URL}.`);
   }
 
   if (!res.ok) {

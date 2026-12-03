@@ -14,6 +14,7 @@ import { type DepRepresentation } from "./basedependency";
  *
  * NOTE: compiled from the published label inventories, anything missing falls back to the raw label (see `isKnownLabel`).
  */
+export const HIDDEN_LABELS = ["participant"]
 
 export const REPRESENTATION_NAMES: Record<DepRepresentation, string> = {
   dm: "DELPH-IN MRS (DM)",
@@ -253,7 +254,6 @@ export const PSD_LABELS: Record<string, string> = {
 const ARG_SUFFIX = "-arg";
 const MEMBER_SUFFIX = ".member";
 
-/** DM conjunctions are labelled by the conjunction itself: "_and_c", "_as+well+as_c". */
 const DM_CONJUNCTION = /^_(.+)_c$/;
 
 function lookup(rep: DepRepresentation, label: string): string | null {
@@ -281,12 +281,10 @@ function lookup(rep: DepRepresentation, label: string): string | null {
   }
 }
 
-/** Readable name for a label; falls back to the raw label if unknown. */
 export function labelName(rep: DepRepresentation, label: string): string {
   return lookup(rep, label) ?? label;
 }
 
-/** Handy for finding labels the dictionaries don't cover. */
 export function isKnownLabel(rep: DepRepresentation, label: string): boolean {
   return lookup(rep, label) !== null;
 }

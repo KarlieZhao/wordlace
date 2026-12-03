@@ -62,7 +62,6 @@ export class EdgeLayer {
     });
 
     const defs = svgEl("defs");
-
     defs.appendChild(this.marker("from"));
     defs.appendChild(this.marker("to"));
     defs.appendChild(this.marker("neutral"));
@@ -71,11 +70,8 @@ export class EdgeLayer {
     const groups = new Map<string, number[]>();
 
     inputs.forEach((input, index) => {
-      const key =
-        `${input.sentence}:` + `${Math.min(input.head, input.child)}-` + `${Math.max(input.head, input.child)}`;
-
+      const key = `${input.sentence}:` + `${Math.min(input.head, input.child)}-` + `${Math.max(input.head, input.child)}`;
       const list = groups.get(key);
-
       if (list) list.push(index);
       else groups.set(key, [index]);
     });
@@ -135,11 +131,10 @@ export class EdgeLayer {
   }
 
   redraw(): void {
+    // pointing to the head
     for (const item of this.items) {
-      const geo = this.geometry(item.head, item.child, item.curveBias);
-
+      const geo = this.geometry(item.child, item.head, item.curveBias);
       if (!geo) continue;
-
       item.path.setAttribute("d", geo.d);
     }
   }

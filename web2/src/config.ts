@@ -27,14 +27,14 @@ export const DEP_COLORS = {
   "pas-neutral": "#889790",
   "psd-neutral": "#788a82",
 
-  "dm-from": "#64bcf3",
-  "dm-to": "#ffb164",
+  "dm-from": "#ffb164",
+  "dm-to": "#64bcf3",
 
-  "pas-from": "#4399ce",
-  "pas-to": "#dd7b39",
+  "pas-from": "#dd7b39",
+  "pas-to": "#4399ce",
 
-  "psd-from": "#1a6fa4",
-  "psd-to": "#c4661e",
+  "psd-from": "#c4661e",
+  "psd-to": "#1a6fa4",
 
   // "dm-from": "#b0c580",
   // "dm-to": "#f6c696",
