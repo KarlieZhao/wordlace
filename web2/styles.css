@@ -959,8 +959,10 @@ svg.hidden {
 /* input.html */
 
 #poem-input-form {
-  position: absolute;
-  bottom: 3rem;
+  /* position: absolute; */
+  /* bottom: 3rem; */
+  margin-top: auto;
+  margin-bottom: 3rem;
   display: flex;
   flex-direction: column;
   width: 100%;

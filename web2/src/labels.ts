@@ -276,7 +276,8 @@ function lookup(rep: DepRepresentation, label: string): string | null {
         suffix = " member";
       }
       const name = PSD_LABELS[base];
-      return name ? name + suffix : null;
+      return name || null;
+      //  name ? name + suffix : null;
     }
   }
 }
