@@ -224,6 +224,17 @@ export class WordVecRenderer {
     });
   }
 
+  // auto play
+  hoverToken(token: number | null): void {
+    if (!this.loaded || this.lockedToken !== null) return;
+
+    const node = token === null ? null : this.tokenToNode[token];
+    this.setFocusNode(node);
+    if (node === null || node === undefined) return;
+    this.playLinkages(node);
+  }
+
+
   setFocusNode(node: number | null): void {
     this.focusNode = node;
     this.hover.setHoveredWord(node);

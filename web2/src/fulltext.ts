@@ -365,6 +365,8 @@ export class FullTextPanel {
     if (entry.localSentence !== renderer.currentSentence) {
       renderer.render(entry.localSentence);
     }
+    renderer.hoverToken(entry.localToken)
+
   }
 
   private segmentEnd(entry: TokenEntry): number {
